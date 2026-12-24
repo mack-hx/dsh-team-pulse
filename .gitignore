@@ -1,0 +1,9 @@
+node_modules/
+*.tgz
+*.log
+.DS_Store
+
+# Local verification captures are not part of the distributable source tree.
+# They include machine paths, test conversations and runtime diagnostics.
+evidence/
+
