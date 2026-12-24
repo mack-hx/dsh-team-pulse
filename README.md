@@ -2,6 +2,16 @@
 
 DSH NEXT 的原生右侧栏标签插件。它不绑定任何旧项目：打开后是空白的目标与职位表单，只有点击「启动团队」才会创建团队并调用所选引擎。
 
+## 安装
+
+在 DSH 桌面端的「插件 → 添加插件」中搜索并安装 `dsh-team-pulse-multiagent`，或从项目目录安装：
+
+```sh
+dsh plugin --profile desktop add dsh-team-pulse-multiagent
+```
+
+也可以直接从 [GitHub 仓库](https://github.com/mack-hx/dsh-team-pulse) 获取源码。npm 上的包名带 `multiagent`，是为了与本插件早期同名的另一款项目区分；内部插件标识仍为 `dsh-team-pulse`。
+
 ## 使用
 
 1. 在 DSH 右侧栏点「Team Pulse 团队」。

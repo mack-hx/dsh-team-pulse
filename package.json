@@ -1,7 +1,21 @@
 {
-  "name": "dsh-team-pulse",
+  "name": "dsh-team-pulse-multiagent",
   "version": "0.6.4",
   "description": "A generic, docked multi-agent team console for DeepSeek Harness: goal, job descriptions, native subagents, shared mailbox, and external CLI members.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mack-hx/dsh-team-pulse.git"
+  },
+  "homepage": "https://github.com/mack-hx/dsh-team-pulse#readme",
+  "bugs": {
+    "url": "https://github.com/mack-hx/dsh-team-pulse/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "multi-agent",
+    "agent-teams"
+  ],
   "type": "module",
   "main": "lib/index.js",
   "exports": {
