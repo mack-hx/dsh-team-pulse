@@ -46,6 +46,7 @@ test('hand-written native client registers a real sidebar tab and opens it throu
   const code = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
   let definition
   const saved = {}
+  saved['dsh-team-pulse:native-opened:v0.6.6-resume'] = '1'
   const sandbox = {
     window: {
       __ModuleLoader__: { load(value) { definition = value } },
@@ -61,6 +62,7 @@ test('hand-written native client registers a real sidebar tab and opens it throu
   assert.deepEqual(Array.from(exp.inject), ['slots'])
   const events = []
   let activeTab = { id: 'tab-task', kind: 'task-management' }
+  let tabIsOpen = false
   const ctx = {
     inject(names, fn) {
       if (names[0] === 'sidebarRightTabs') fn({
@@ -72,9 +74,9 @@ test('hand-written native client registers a real sidebar tab and opens it throu
         effect(fn) { fn() },
       })
       if (names[0] === 'sidebarRight') fn({ sidebarRight: {
-        openTab(kind) { events.push(['open', kind]) },
+        openTab(kind) { events.push(['open', kind]); tabIsOpen = true },
         mounted: { getSnapshot: () => 'session-1' },
-        tabsIn: () => [{ id: 'tab-team', kind: 'dsh-team-pulse' }],
+        tabsIn: () => tabIsOpen ? [{ id: 'tab-team', kind: 'dsh-team-pulse' }] : [],
         focus(id) { events.push(['focus', id]); activeTab = { id: 'tab-team', kind: 'dsh-team-pulse' } },
         active: () => activeTab,
       }, effect(fn) { fn() } })
