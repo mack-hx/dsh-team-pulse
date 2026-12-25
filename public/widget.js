@@ -185,6 +185,13 @@
         <div id="tp-role-error" role="alert" class="tp-error" hidden></div>
         <div class="tp-row"><button class="tp-btn tp-primary" data-action="save-role" type="button">保存成员设置</button><button class="tp-btn" data-action="cancel-role" type="button">取消</button></div>
       </section>
+      <section id="tp-roster-editor" hidden aria-label="添加团队成员">
+        <h3 class="tp-eyebrow">添加成员到此团队</h3>
+        <div id="tp-member-fields"></div>
+        <p class="tp-goal-help">新成员会加入当前名单，不会重置其他成员。运行中的团队在下一轮安排新成员；待命或已结束的团队不会自动启动，点「继续」或单独给新成员发消息后才开始。新成员会调用所选引擎并可能产生费用。</p>
+        <div id="tp-roster-error" role="alert" class="tp-error" hidden></div>
+        <div class="tp-row"><button class="tp-btn tp-primary" data-action="save-add-member" type="button">确认添加成员</button><button class="tp-btn" data-action="cancel-add-member" type="button">取消</button></div>
+      </section>
       <section id="tp-work-editor" hidden>
         <div id="tp-work-field"></div>
         <p class="tp-goal-help" id="tp-work-note"></p>
@@ -217,7 +224,7 @@
   function collectForm() {
     if (!$('tp-goal')) return
     draft.goal = $('tp-goal').value; draft.title = $('tp-team-title').value; draft.workspace = $('tp-workspace').value
-    draft.roles = [...root.querySelectorAll('.tp-role-edit')].map(el => ({
+    draft.roles = [...root.querySelectorAll('#tp-roles-form .tp-role-edit')].map(el => ({
       title: el.querySelector('[data-f=title]').value, instructions: el.querySelector('[data-f=instructions]').value,
       engine: el.querySelector('[data-f=engine]').value, model: el.querySelector('[data-f=model]')?.value || '',
       effort: el.querySelector('[data-f=effort]').value, command: el.querySelector('[data-f=command]')?.value || '',
@@ -235,6 +242,26 @@
         ${r.engine === 'custom' ? `<input class="tp-input tp-mono" data-f="command" value="${esc(r.command || '')}" placeholder="例如：my-agent --model fast {prompt_file}" aria-label="自定义 CLI 命令" style="margin-top:8px">` : ''}
       </div>`).join('')
     $('tp-role-count').textContent = `· ${draft.roles.length} 位`
+  }
+  let newMember = null, rosterBusy = false
+  function collectMember() {
+    if (!newMember) return
+    for (const el of root.querySelectorAll('#tp-member-fields [data-f]')) {
+      if (el.dataset.f !== 'effort') newMember[el.dataset.f] = el.value
+    }
+    const effort = $('tp-member-fields')?.querySelector('[data-f=effort]')?.value
+    if (effort) newMember.effort = effort
+  }
+  function renderMemberEditor() {
+    const box = $('tp-member-fields'); if (!box || !newMember) return
+    const r = newMember
+    box.innerHTML = `<div class="tp-role-edit tp-member-edit">
+      <div class="tp-role-edit-head"><span class="tp-role-num">NEW</span><input class="tp-input tp-grow" data-f="title" value="${esc(r.title)}" placeholder="新成员职位名，如：安全审查 / 数据分析" maxlength="50" aria-label="新成员职位名"></div>
+      <textarea class="tp-textarea" data-f="instructions" rows="2" placeholder="这位新成员负责什么、交付什么？（可选）" aria-label="新成员职责">${esc(r.instructions)}</textarea>
+      <div class="tp-row tp-meta-row"><select class="tp-select" data-f="engine" aria-label="新成员使用的引擎" style="flex:0 0 118px">${(data?.engines || [{ id: 'dsh', label: 'DeepSeek Harness' }, { id: 'codex', label: 'Codex' }, { id: 'claude', label: 'Claude Code' }, { id: 'custom', label: '自定义 CLI' }, { id: 'echo', label: '演练 · 不调用模型' }]).map(e => `<option value="${esc(e.id)}" ${e.id === r.engine ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select>${modelControl(r)}<select class="tp-select" data-f="effort" aria-label="新成员推理强度" style="flex:0 0 88px">${effortOptionsHtml(r.engine, r.model, r.effort, false, r.peerId || '')}</select></div>
+      ${locationControl(r)}
+      ${r.engine === 'custom' ? `<input class="tp-input tp-mono" data-f="command" value="${esc(r.command || '')}" placeholder="例如：my-agent --model fast {prompt_file}" aria-label="新成员自定义 CLI 命令" style="margin-top:8px">` : ''}
+    </div>`
   }
   function modelControl(r) {
     const def = engineDef(r.engine, r.peerId || '')
@@ -318,6 +345,7 @@
     $('tp-goal-editor').hidden = true
     $('tp-work-editor').hidden = true
     $('tp-role-editor').hidden = true
+    newMember = null; $('tp-roster-editor').hidden = true
     closeBrowser($('tp-workspace').closest('.tp-workspace'))
     formEl.hidden = false; teamEl.hidden = true; composeEl.hidden = true
     $('tp-goal').value = draft.goal; $('tp-team-title').value = draft.title; $('tp-workspace').value = draft.workspace
@@ -415,17 +443,25 @@
     if (t === $('tp-team-title')) draft.title = t.value
     if (t === $('tp-workspace')) draft.workspace = t.value
     if (t.closest('#tp-form') && t.matches('[data-f]')) { const ed = t.closest('.tp-role-edit'); if (ed && t.dataset.f) draft.roles[Number(ed.dataset.index)][t.dataset.f] = t.value }
+    if (t.closest('#tp-member-fields') && t.matches('[data-f]')) { collectMember(); if (t.dataset.f === 'title' || t.dataset.f === 'instructions' || t.dataset.f === 'command') newMember[t.dataset.f] = t.value }
     if (t === msgEl) { t.style.height = 'auto'; t.style.height = Math.min(98, t.scrollHeight) + 'px' }
   })
   root.addEventListener('change', async e => {
     const t = e.target
-    if (t.matches('[data-f=engine]') || t.matches('[data-f=peerId]') || t.matches('.tp-role-edit [data-f=model]')) {
+    if (!newMember && (t.matches('[data-f=engine]') || t.matches('[data-f=peerId]') || t.matches('.tp-role-edit [data-f=model]'))) {
       collectForm()
       const role = draft.roles[Number(t.closest('.tp-role-edit').dataset.index)]
       if (t.dataset.f === 'peerId') { role.remoteWorkspace = ''; role.effort = effectiveEffort(role) }
       if (t.dataset.f === 'engine') { role.model = ''; role.effort = defaultEffortFor(role.engine, role.model, role.peerId || '') }
       if (t.dataset.f === 'model') role.effort = effectiveEffort(role)
       renderRolesEditor()
+    }
+    if (newMember && (t.matches('[data-f=engine]') || t.matches('[data-f=peerId]') || t.matches('.tp-role-edit [data-f=model]') || t.matches('[data-f=effort]'))) {
+      collectMember()
+      if (t.dataset.f === 'peerId') { newMember.remoteWorkspace = ''; newMember.workspace = ''; newMember.effort = effectiveEffort(newMember) }
+      if (t.dataset.f === 'engine') { newMember.model = ''; newMember.effort = defaultEffortFor(newMember.engine, newMember.model, newMember.peerId || '') }
+      if (t.dataset.f === 'model') newMember.effort = effectiveEffort(newMember)
+      renderMemberEditor()
     }
     if (t.matches('#tp-role-model [data-f=model]')) {
       const panel = $('tp-role-editor'); const model = t.value || ''
@@ -570,6 +606,35 @@
     }
     if (action === 'cancel-role') { $('tp-role-editor').hidden = true; return }
     if (action === 'save-role') { await saveRole(); return }
+    if (action === 'add-member') {
+      if (data.activeTeam.logical || data?.supportsRosterEdit !== true) return
+      newMember = blankRole('dsh')
+      const panel = $('tp-roster-editor'); panel.dataset.team = data.activeTeam.id
+      $('tp-role-editor').hidden = true; $('tp-roster-error').hidden = true
+      renderMemberEditor(); panel.hidden = false; bodyEl.scrollTop = 0
+      $('tp-member-fields').querySelector('[data-f=title]')?.focus()
+      return
+    }
+    if (action === 'cancel-add-member') { newMember = null; $('tp-roster-editor').hidden = true; return }
+    if (action === 'save-add-member') { await saveAddMember(); return }
+    if (action === 'remove-role') {
+      const panel = $('tp-roster-editor')
+      if (rosterBusy) return
+      const roleId = e.target.closest('[data-role]')?.dataset.role
+      const role = data.activeTeam.roles?.find(r => r.id === roleId)
+      const team = data.activeTeam
+      if (!role || team.logical || data?.supportsRosterEdit !== true) return
+      if (team.roles.filter(r => !r.removing).length <= 1) { toast('团队至少保留一名成员；要结束这次协作请解散团队'); return }
+      if (!window.confirm(`从「${team.title}」移除成员「${role.title}」（${role.id}）？\n若它正在工作，将中止它的当前执行及等待中的重试；其他成员不受影响。\n已产生的协作消息、文件和接收端的历史副本不会删除。`)) return
+      rosterBusy = true; renderSignature = ''; renderSnapshot()
+      try {
+        const r = await api('/api/roles/remove', { teamId: team.id, roleId })
+        revision++
+        if (data.activeTeam?.id === team.id && r.activeTeam?.id === team.id) data = { ...data, ...r }
+        toast('成员已移除；其他成员的执行与历史保持不变')
+      } catch (err) { toast(err.message) } finally { rosterBusy = false; renderSignature = ''; renderSnapshot() }
+      return
+    }
     try {
       if (action === 'stop') { await api('/api/stop', { teamId: data.activeTeam.id }); toast('已请求停止，正在收尾…') }
       if (action === 'dismiss') {
@@ -634,6 +699,27 @@
       panel.hidden = true; toast('成员模型与思考强度已保存，下一轮生效'); pollNow()
     } catch (err) { error.textContent = err.message; error.hidden = false }
     finally { controls.forEach(el => { el.disabled = false }) }
+  }
+  async function saveAddMember() {
+    const panel = $('tp-roster-editor'), error = $('tp-roster-error'), team = data?.activeTeam
+    if (rosterBusy || !newMember || panel.hidden || panel.dataset.team !== team?.id || !team || team.logical) return
+    collectMember(); error.hidden = true
+    const role = { ...newMember, title: String(newMember.title || '').trim(), instructions: String(newMember.instructions || '').trim(), command: String(newMember.command || '').trim() }
+    const fail = text => { error.textContent = text; error.hidden = false }
+    if (!role.title) return fail('给新成员填一个职位名。')
+    if (role.peerId && !role.remoteWorkspace.trim()) return fail('这位成员被安排到另一台电脑，请填写那台电脑上的绝对工作目录。')
+    if (role.engine === 'custom' && !role.command) return fail('自定义 CLI 需要填写启动命令。')
+    const controls = panel.querySelectorAll('button,select,input,textarea')
+    rosterBusy = true; controls.forEach(el => { el.disabled = true })
+    try {
+      const snapshot = await api('/api/roles/add', { teamId: team.id, role })
+      revision++
+      if (data.activeTeam?.id === team.id && snapshot.activeTeam?.id === team.id) data = { ...data, ...snapshot }
+      newMember = null; panel.hidden = true
+      toast(`已添加成员「${role.title}」；运行中的团队会在下一轮安排它`)
+      pollNow()
+    } catch (err) { fail(err.message) }
+    finally { rosterBusy = false; controls.forEach(el => { el.disabled = false }); renderSignature = ''; renderSnapshot() }
   }
   async function launch() {
     if (busy) return
@@ -710,7 +796,9 @@
     const evidence = [workspace, r.nativeSessionId ? '会话 ' + r.nativeSessionId : '', r.nativeWarning, r.subagentEvidence]
       .filter(Boolean).map(line => `<div class="tp-role-desc">${esc(line)}</div>`).join('')
     const output = ri ? `<div class="tp-retry-banner">↻ 自动恢复中 · ${esc(retrySummary(ri))}。手动停止可取消重试；成功后清除旧错误。</div><pre class="tp-output tp-output-retry">${esc(ri.reason || '上一次尝试失败，等待重新启动成员。')}</pre>` : r.error ? `<pre class="tp-output tp-output-error">${esc(r.error)}</pre>` : r.lastOutput ? `<pre class="tp-output">${esc(r.lastOutput)}</pre>` : `<div class="tp-no-output">${r.status === 'running' ? '工作中…输出会随进度显示。' : '还没有汇报。'}</div>`
-    return `<details class="tp-role-card" data-role="${esc(r.id)}"><summary class="tp-role-sum"><span class="tp-avatar" style="--tp-av:${col}">${esc(r.title.slice(0, 1).toUpperCase())}</span><span class="tp-role-main"><span class="tp-role-name"><strong>${esc(r.title)}</strong><code>${esc(r.id)}</code></span><span class="tp-role-sub">${esc(engine)} · ${here ? '本机' : '远程'} · 子代理 ${count}${r.round ? ' · 第 ' + Number(r.round) + ' 轮' : ''}</span></span><span class="tp-role-state ${esc(statusClass)}"><i></i>${esc(st)}</span><span class="tp-chev">›</span></summary><div class="tp-role-detail"><div class="tp-role-meta">${detailBits.map(x => `<span class="tp-tag">${esc(x)}</span>`).join('')}</div>${thread}${evidence}${!team.logical && data?.supportsRoleConfig !== false ? '<button type="button" class="tp-btn tp-small" data-action="edit-role">更改模型与思考强度</button>' : ''}${!team.logical ? `<button type="button" class="tp-btn tp-small" data-action="edit-workspace">${r.peerId ? '更改远程工作区' : '更改本机工作区'}</button>` : ''}${r.instructions ? `<div class="tp-role-desc">${esc(r.instructions)}</div>` : ''}${r.status === 'error' && !ri && r.lastOutput ? `<pre class="tp-output">${esc(r.lastOutput)}</pre>` : ''}${output}</div></details>`
+    const rosterEditable = !team.logical && data?.supportsRosterEdit === true
+    const canRemove = rosterEditable && !r.removing && !rosterBusy && team.roles.filter(x => !x.removing).length > 1
+    return `<details class="tp-role-card" data-role="${esc(r.id)}"><summary class="tp-role-sum"><span class="tp-avatar" style="--tp-av:${col}">${esc(r.title.slice(0, 1).toUpperCase())}</span><span class="tp-role-main"><span class="tp-role-name"><strong>${esc(r.title)}</strong><code>${esc(r.id)}</code></span><span class="tp-role-sub">${esc(engine)} · ${here ? '本机' : '远程'} · 子代理 ${count}${r.round ? ' · 第 ' + Number(r.round) + ' 轮' : ''}</span></span><span class="tp-role-state ${esc(statusClass)}"><i></i>${esc(st)}</span><span class="tp-chev">›</span></summary><div class="tp-role-detail"><div class="tp-role-meta">${detailBits.map(x => `<span class="tp-tag">${esc(x)}</span>`).join('')}</div>${thread}${evidence}${!team.logical && data?.supportsRoleConfig !== false ? '<button type="button" class="tp-btn tp-small" data-action="edit-role">更改模型与思考强度</button>' : ''}${!team.logical ? `<button type="button" class="tp-btn tp-small" data-action="edit-workspace">${r.peerId ? '更改远程工作区' : '更改本机工作区'}</button>` : ''}${rosterEditable ? `<button type="button" class="tp-btn tp-small tp-quiet-danger" data-action="remove-role" ${canRemove ? '' : 'disabled'}>${r.removing ? '正在移除…' : '移除成员'}</button>` : ''}${r.instructions ? `<div class="tp-role-desc">${esc(r.instructions)}</div>` : ''}${r.status === 'error' && !ri && r.lastOutput ? `<pre class="tp-output">${esc(r.lastOutput)}</pre>` : ''}${output}</div></details>`
   }
   function messageCard(m, team) {
     const col = m.from === 'user' ? '#ffc16b' : colorFor(m.from)
@@ -747,6 +835,7 @@
     if ($('tp-work-editor').dataset.team !== team?.id) $('tp-work-editor').hidden = true
     if ($('tp-goal-editor').dataset.team !== team?.id) $('tp-goal-editor').hidden = true
     if ($('tp-role-editor').dataset.team !== team?.id || ($('tp-role-editor').dataset.role && !team?.roles?.some(r => r.id === $('tp-role-editor').dataset.role))) $('tp-role-editor').hidden = true
+    if ($('tp-roster-editor').dataset.team !== team?.id || !team || team.logical || data?.supportsRosterEdit !== true) { newMember = null; $('tp-roster-editor').hidden = true }
     if (!team) { if (mode !== 'form') { mode = 'form'; renderForm() } return }
     if (mode === 'auto') mode = 'team'
     if (mode !== 'team') return
@@ -783,14 +872,14 @@
           <span><b>第 ${Number(team.round) || 0} 轮</b> · ${roleRunning ? `${roleRunning} 位工作中` : `${roleDone} / ${team.roles.length} 位本轮完成`}</span>
           <span>${duration(team.startedAt, team.endedAt)} · 轮次与时长不限</span>
         </div>${err}${conn}</section>
-      <section class="tp-section"><div class="tp-section-head"><div class="tp-eyebrow">成员与职位 <span class="tp-count">· ${team.roles.length} 位</span></div><span class="tp-section-hint">点开看职责与最近汇报</span></div><div class="tp-roles">${team.roles.map(r => roleCard(team, r)).join('')}</div></section>
+      <section class="tp-section"><div class="tp-section-head"><div class="tp-eyebrow">成员与职位 <span class="tp-count">· ${team.roles.length} 位</span></div><div class="tp-row">${!team.logical && data?.supportsRosterEdit === true ? '<button type="button" class="tp-btn tp-small" data-action="add-member" ' + (rosterBusy ? 'disabled' : '') + '>＋ 添加成员</button>' : ''}<span class="tp-section-hint">点开看职责与最近汇报</span></div></div><div class="tp-roles">${team.roles.map(r => roleCard(team, r)).join('')}</div></section>
       <section class="tp-section"><div class="tp-section-head"><div class="tp-eyebrow">协作消息 <span class="tp-count">· ${team.messages?.length || 0}</span></div><span class="tp-section-hint">新消息在上 · 长的已折叠</span></div><div class="tp-mail">${(team.messages?.length ? team.messages.map(m => messageCard(m, team)).join('') : `<div class="tp-mail-empty"><b>成员可以直接互发消息</b>发现、分工、交接、求助都会出现在这里；用户消息优先于一切。</div>`)}</div></section>`
     for (const d of teamEl.querySelectorAll('.tp-role-card')) if (openRoles.includes(d.dataset.role)) d.open = true
     for (const a of teamEl.querySelectorAll('.tp-msg')) if (expandedMsgs.includes(a.dataset.msg)) { a.classList.add('tp-expanded'); const b = a.querySelector('.tp-msg-more'); if (b) b.textContent = '收起' }
     bodyEl.scrollTop = teamEl.dataset.team === team.id ? oldTop : 0
-    if (hasNewMessage && teamEl.dataset.team === team.id && oldTop < 120 && $('tp-work-editor').hidden && $('tp-goal-editor').hidden && $('tp-role-editor').hidden) {
+    if (hasNewMessage && teamEl.dataset.team === team.id && oldTop < 120 && $('tp-work-editor').hidden && $('tp-goal-editor').hidden && $('tp-role-editor').hidden && $('tp-roster-editor').hidden) {
       requestAnimationFrame(() => {
-        if (mode !== 'team' || !$('tp-work-editor').hidden || !$('tp-goal-editor').hidden || !$('tp-role-editor').hidden) return
+        if (mode !== 'team' || !$('tp-work-editor').hidden || !$('tp-goal-editor').hidden || !$('tp-role-editor').hidden || !$('tp-roster-editor').hidden) return
         const mail = teamEl.querySelector('.tp-mail')
         if (mail) bodyEl.scrollTop += mail.getBoundingClientRect().top - bodyEl.getBoundingClientRect().top
       })

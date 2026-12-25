@@ -1,6 +1,6 @@
 {
   "name": "dsh-team-pulse-multiagent",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "description": "A generic, docked multi-agent team console for DeepSeek Harness: goal, job descriptions, native subagents, shared mailbox, and external CLI members.",
   "repository": {
     "type": "git",

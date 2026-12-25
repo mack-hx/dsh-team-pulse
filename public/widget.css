@@ -248,6 +248,9 @@ details[open] > summary .tp-chev { transform: rotate(90deg); }
 .tp-peer-line { margin-top: 5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .tp-thread { display: inline-block; color: var(--tp-blue); margin-bottom: 8px; }
 .tp-role-edit .tp-workspace { margin: 8px 0 0; }
+#tp-roster-editor { padding: 12px; border: 1px solid var(--tp-line); border-radius: 12px; margin-bottom: 12px; }
+.tp-member-edit { margin-bottom: 9px; }
+.tp-role-detail .tp-quiet-danger { margin-left: 4px; }
 .tp-path-list { margin-top: 6px; max-height: 240px; overflow: auto; padding: 8px; background: var(--tp-bg); border: 1px solid var(--tp-line); border-radius: 9px; }
 .tp-path-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--tp-line); padding: 4px 0; }
 .tp-path-row:first-of-type { margin-top: 5px; }
