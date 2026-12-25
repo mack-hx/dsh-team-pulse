@@ -85,7 +85,7 @@ test('hand-written native client registers a real sidebar tab and opens it throu
   exp.apply(ctx)
   assert.deepEqual(events.find(x => x[0] === 'tab'), ['tab', 'dsh-team-pulse', 'dsh-team-pulse'])
   assert.equal(events.find(x => x[0] === 'body')[1], 'dsh-team-pulse')
-  assert.match(events.find(x => x[0] === 'body')[2], /^\/team-pulse\/\?v=0\.6\.6$/)
+  assert.match(events.find(x => x[0] === 'body')[2], /^\/team-pulse\/\?v=0\.6\.7$/)
   assert.deepEqual(events.find(x => x[0] === 'open'), ['open', 'dsh-team-pulse'])
   assert.ok(events.some(x => x[0] === 'focus' && x[1] === 'tab-team'), '团队标签必须由原生侧栏激活，不能只在后台追加')
   assert.equal(saved['dsh-team-pulse:native-opened:v0.6.6-resume'], '1')

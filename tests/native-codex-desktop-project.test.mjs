@@ -45,9 +45,23 @@ test('unregistered project fails explicitly and never labels legacy CLI row as d
   assert.equal(opens, 1)
 })
 
+test('a launcher error does not abandon a desktop registration that arrives during the poll window', async () => {
+  let canonicalVisible = false
+  const timer = setTimeout(() => { canonicalVisible = true }, 20)
+  try {
+    const id = await resolveDesktopProject(async () => ({
+      data: canonicalVisible ? [legacy, canonical] : [legacy],
+    }), root, {
+      knownLegacyId: legacy.id, seen: [legacy], pollMs: 5, timeoutMs: 300,
+      register: async () => { throw new Error('simulated LauncherServices timeout') },
+    })
+    assert.equal(id, canonical.id)
+  } finally { clearTimeout(timer) }
+})
+
 const stub = `#!/usr/bin/env node
 import { createInterface } from 'node:readline'
-import { appendFileSync, existsSync } from 'node:fs'
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
 const send = x => console.log(JSON.stringify(x))
 const log = x => appendFileSync(process.env.TRACE_FILE, JSON.stringify(x) + '\\n')
 let bound = null
@@ -64,6 +78,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (m.method === 'thread/list') reply({ data: [] })
   else if (m.method === 'turn/start') {
     started = true
+    if (process.env.PROJECT_APPEARS_AT_TURN) writeFileSync(process.env.REGISTER_MARK, 'registered')
     reply({ turn: { id: 'turn-desktop' } })
     send({ method: 'item/completed', params: { threadId: 'thread-desktop', turnId: 'turn-desktop', item: { type: 'agentMessage', text: 'done' } } })
     send({ method: 'turn/completed', params: { threadId: 'thread-desktop', turn: { id: 'turn-desktop', status: 'completed' } } })
@@ -137,4 +152,34 @@ test('failed project read-back is visible and never reported as verified', { ski
   assert.equal(role.nativeProjectVerified, false)
   assert.equal(role.nativeProjectMode, 'unbound')
   assert.match(role.nativeWarning, /回读的线程归属与目标项目不一致/)
+})
+
+test('project appearing after the initial lookup is recovered after turn start and clears the stale warning', { skip: process.platform === 'win32' }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'tp-codex-desktop-late-'))
+  const trace = path.join(dir, 'trace.jsonl'), mark = path.join(dir, 'registered')
+  const cmd = path.join(dir, 'codex.mjs')
+  await writeFile(cmd, stub, { mode: 0o700 })
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const role = { engine: 'codex', id: 'r2', title: '成员', subagentRuns: 0, nativeProjectId: 'legacy-cli-only' }
+  const team = { id: 'desktop-late', title: '测试', goal: '迟到的桌面项目也能自动归属', workspace: dir, roles: [role] }
+  const env = { ...process.env, TRACE_FILE: trace, TEST_DIR: dir, REGISTER_MARK: mark, PROJECT_APPEARS_AT_TURN: '1' }
+  const progress = []
+  const res = await runNativeCodex({ cmd, env, team, role, round: 1, prompt: '做一件事', signal: new AbortController().signal,
+    desktopProjects: true, projectPollMs: 5, projectRegisterTimeoutMs: 30,
+    registerProject: async () => { throw new Error('simulated LauncherServices timeout') },
+    onChange: () => { if (role.nativeProjectWarning) progress.push(role.nativeProjectWarning) } })
+  assert.equal(res.text, 'done')
+  assert.ok(progress.some(message => /Codex 桌面项目注册未完成/.test(message)), 'the initial lookup must report its failure instead of pretending to bind')
+  assert.equal(role.nativeProjectId, 'desktop-canonical')
+  assert.equal(role.nativeProjectVerified, true)
+  assert.equal(role.nativeProjectMode, 'desktop-local-project')
+  assert.equal(role.nativeProjectWarning, '')
+  assert.equal(role.nativeWarning, '')
+  assert.equal(role.nativeLegacyProjectId, undefined)
+  const calls = (await readFile(trace, 'utf8')).trim().split('\n').map(JSON.parse)
+  assert.equal(calls.find(c => c.method === 'project/create'), undefined)
+  assert.equal(calls.find(c => c.method === 'thread/start')?.params.projectId, undefined)
+  const startAt = calls.findIndex(c => c.method === 'turn/start')
+  const boundAt = calls.findLastIndex(c => c.method === 'thread/metadata/update' && c.params.projectId === 'desktop-canonical')
+  assert.ok(boundAt > startAt, 'late project discovery must bind the already-created native thread')
 })
