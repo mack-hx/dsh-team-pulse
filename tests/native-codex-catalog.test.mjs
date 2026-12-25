@@ -40,6 +40,7 @@ import { createInterface } from 'node:readline'
 import { appendFileSync } from 'node:fs'
 const send = x => console.log(JSON.stringify(x))
 const log = x => appendFileSync(process.env.TRACE_FILE, JSON.stringify(x) + '\\n')
+let boundProject = null
 for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line); if (m.id == null) continue
   const reply = result => send({ id: m.id, result })
@@ -47,6 +48,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (m.method === 'project/list') reply({ data: [] })
   else if (m.method === 'project/create') reply({ project: { id: 'p-new' } })
   else if (m.method === 'thread/start' || m.method === 'thread/resume') reply({ thread: { id: 'thread-no-project', projectId: null, source: 'user' } })
+  else if (m.method === 'thread/metadata/update') { boundProject = m.params.projectId; reply({}) }
+  else if (m.method === 'thread/read') reply({ thread: { id: 'thread-no-project', projectId: boundProject, cwd: process.cwd() } })
   else if (m.method === 'thread/list') reply({ data: [] })
   else if (m.method === 'turn/start') {
     reply({ turn: { id: 'turn-1' } })
@@ -66,6 +69,8 @@ test('Codex binds a thread that has no project back to the project of its real c
   const res = await runNativeCodex({ cmd, env: { ...process.env, TRACE_FILE: trace }, team, role, round: 1, prompt: '做一件事', signal: new AbortController().signal })
   assert.equal(res.text, 'done')
   assert.equal(role.nativeProjectId, 'p-new')
+  assert.equal(role.nativeProjectVerified, false)
+  assert.equal(role.nativeProjectMode, 'app-server-project')
   const calls = (await readFile(trace, 'utf8')).trim().split('\n').map(JSON.parse)
   assert.ok(calls.some(c => c.method === 'thread/start' && c.params.projectId === 'p-new'))
   const bind = calls.find(c => c.method === 'thread/metadata/update')

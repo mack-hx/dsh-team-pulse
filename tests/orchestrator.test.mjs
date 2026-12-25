@@ -60,6 +60,7 @@ test('hand-written native client registers a real sidebar tab and opens it throu
   const exp = definition.factory(name => { assert.equal(name, 'react'); return react })
   assert.deepEqual(Array.from(exp.inject), ['slots'])
   const events = []
+  let activeTab = { id: 'tab-task', kind: 'task-management' }
   const ctx = {
     inject(names, fn) {
       if (names[0] === 'sidebarRightTabs') fn({
@@ -70,15 +71,87 @@ test('hand-written native client registers a real sidebar tab and opens it throu
         },
         effect(fn) { fn() },
       })
-      if (names[0] === 'sidebarRight') fn({ sidebarRight: { openTab(kind) { events.push(['open', kind]) } }, effect(fn) { fn() } })
+      if (names[0] === 'sidebarRight') fn({ sidebarRight: {
+        openTab(kind) { events.push(['open', kind]) },
+        mounted: { getSnapshot: () => 'session-1' },
+        tabsIn: () => [{ id: 'tab-team', kind: 'dsh-team-pulse' }],
+        focus(id) { events.push(['focus', id]); activeTab = { id: 'tab-team', kind: 'dsh-team-pulse' } },
+        active: () => activeTab,
+      }, effect(fn) { fn() } })
     },
   }
   exp.apply(ctx)
   assert.deepEqual(events.find(x => x[0] === 'tab'), ['tab', 'dsh-team-pulse', 'dsh-team-pulse'])
   assert.equal(events.find(x => x[0] === 'body')[1], 'dsh-team-pulse')
-  assert.match(events.find(x => x[0] === 'body')[2], /^\/team-pulse\/\?v=0\.6\.4$/)
+  assert.match(events.find(x => x[0] === 'body')[2], /^\/team-pulse\/\?v=0\.6\.6$/)
   assert.deepEqual(events.find(x => x[0] === 'open'), ['open', 'dsh-team-pulse'])
-  assert.equal(saved['dsh-team-pulse:native-opened:v0.4.0'], '1')
+  assert.ok(events.some(x => x[0] === 'focus' && x[1] === 'tab-team'), '团队标签必须由原生侧栏激活，不能只在后台追加')
+  assert.equal(saved['dsh-team-pulse:native-opened:v0.6.6-resume'], '1')
+})
+
+test('native client keeps retrying without recording completion until the team tab is actually focused', () => {
+  const code = fs.readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8')
+  let definition
+  const saved = {}, timers = new Map(), listeners = new Map()
+  let nextTimer = 0, allowFocus = false
+  let activeTab = { id: 'tab-task', kind: 'task-management' }
+  const tabs = []
+  const sandbox = {
+    window: {
+      __ModuleLoader__: { load(value) { definition = value } },
+      localStorage: { getItem: k => saved[k] ?? null, setItem(k, v) { saved[k] = v } },
+      setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id },
+      clearTimeout(id) { timers.delete(id) },
+      addEventListener(name, fn) { listeners.set(name, fn) },
+      removeEventListener(name) { listeners.delete(name) },
+    },
+    console,
+  }
+  const flushTimers = () => {
+    while (timers.size) {
+      const [id, task] = timers.entries().next().value
+      timers.delete(id)
+      task.fn()
+    }
+  }
+  vm.runInNewContext(code, sandbox)
+  const exp = definition.factory(() => ({ createElement: (type, props) => ({ type, props }) }))
+  const disposers = []
+  const right = {
+    openTab(kind) { tabs.push({ id: 'tab-team', kind }) },
+    mounted: { getSnapshot: () => 'session-1' },
+    tabsIn: () => tabs,
+    focus() { if (allowFocus) activeTab = { id: 'tab-team', kind: 'dsh-team-pulse' } },
+    active: () => activeTab,
+  }
+  exp.apply({ inject(names, fn) {
+    if (names[0] === 'sidebarRightTabs') fn({
+      sidebarRightTabs: { register() { return () => {} } }, slots: { inject(n, render) { return render() }, register() { return () => {} } }, effect(fn) { disposers.push(fn()) },
+    })
+    if (names[0] === 'sidebarRight') fn({ sidebarRight: right, effect(fn) { disposers.push(fn()) } })
+  } })
+  flushTimers()
+  assert.equal(tabs.length, 1, 'the team tab is opened once')
+  assert.equal(activeTab.kind, 'task-management', 'a background window may not accept focus yet')
+  assert.equal(saved['dsh-team-pulse:native-opened:v0.6.6-resume'], undefined, 'do not record success before team is active')
+  allowFocus = true
+  listeners.get('focus')()
+  flushTimers()
+  assert.equal(activeTab.kind, 'dsh-team-pulse')
+  assert.equal(saved['dsh-team-pulse:native-opened:v0.6.6-resume'], '1')
+  assert.equal(tabs.length, 1, 'retrying focus must not create duplicate tabs')
+  listeners.get('blur')()
+  activeTab = { id: 'tab-task', kind: 'task-management' }
+  listeners.get('focus')()
+  flushTimers()
+  assert.equal(activeTab.kind, 'dsh-team-pulse', 'returning to DSH restores the Team page that was active when the user left')
+  activeTab = { id: 'tab-task', kind: 'task-management' }
+  listeners.get('blur')()
+  listeners.get('focus')()
+  flushTimers()
+  assert.equal(activeTab.kind, 'task-management', 'leaving after the user deliberately chose another page must not fight that choice')
+  for (const off of disposers.reverse()) if (typeof off === 'function') off()
+  assert.equal(listeners.has('focus'), false, 'dispose removes the window focus listener')
 })
 
 test('generic goal + positions: parallel start, direct mailbox, next-round delivery, native completion', async t => {
